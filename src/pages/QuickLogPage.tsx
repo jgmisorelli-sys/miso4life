@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { X } from 'lucide-react'
 import { AlimentoAutocomplete } from '@/components/AlimentoAutocomplete'
 import { ExercicioAutocomplete } from '@/components/ExercicioAutocomplete'
@@ -9,8 +9,10 @@ import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 import { useDailyLogs } from '@/hooks/useDailyLogs'
 import { useWorkoutLogs } from '@/hooks/useWorkoutLogs'
+import { useCardioProgresso } from '@/hooks/useCardioProgresso'
 import { useVidaAlimentosCatalogo, type AlimentoRow } from '@/hooks/vida/useVidaAlimentosCatalogo'
 import { useVidaExerciciosCatalogo, type ExercicioRow } from '@/hooks/vida/useVidaExerciciosCatalogo'
+import { formatarRitmo, ritmoMinPorKm, velocidadeMediaKmH } from '@/lib/vida/ritmo'
 import type { MealType } from '@/types/database'
 
 const TABS = ['Alimentação', 'Treino'] as const
@@ -307,6 +309,7 @@ function FoodForm() {
 function WorkoutForm() {
   const { logs: workoutLogs, addWorkoutLog, removeWorkoutLog } = useWorkoutLogs()
   const { exercicios } = useVidaExerciciosCatalogo()
+  const { distanciaTotalKm, ritmoMedioMinPorKm, refresh: refreshProgresso } = useCardioProgresso()
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
@@ -319,6 +322,18 @@ function WorkoutForm() {
   const [durationMin, setDurationMin] = useState('')
   const [distanceKm, setDistanceKm] = useState('')
   const [calories, setCalories] = useState('')
+
+  const velocidadeMedia = useMemo(() => {
+    const dist = Number(distanceKm.replace(',', '.'))
+    const dur = Number(durationMin.replace(',', '.'))
+    return velocidadeMediaKmH(dist, dur)
+  }, [distanceKm, durationMin])
+
+  const ritmoMedio = useMemo(() => {
+    const dist = Number(distanceKm.replace(',', '.'))
+    const dur = Number(durationMin.replace(',', '.'))
+    return ritmoMinPorKm(dist, dur)
+  }, [distanceKm, durationMin])
 
   function preencherComExercicio(ex: ExercicioRow) {
     if (ex.duracao_min_estimado != null) {
@@ -364,10 +379,31 @@ function WorkoutForm() {
     setDistanceKm('')
     setCalories('')
     setResetToken((t) => t + 1)
+    if (distanceKm) await refreshProgresso()
   }
 
   return (
     <div className="flex flex-col gap-4">
+      {distanciaTotalKm > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Progresso da semana</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-2 gap-2 text-center">
+            <div>
+              <p className="text-xs text-muted-foreground">Distância percorrida</p>
+              <p className="text-lg font-semibold">{distanciaTotalKm.toFixed(1)} km</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Ritmo médio</p>
+              <p className="text-lg font-semibold">
+                {ritmoMedioMinPorKm != null ? formatarRitmo(ritmoMedioMinPorKm) : '—'}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {workoutLogs.length > 0 && (
         <Card>
           <CardHeader>
@@ -439,6 +475,15 @@ function WorkoutForm() {
                 onChange={(e) => setDistanceKm(e.target.value)}
               />
             </div>
+          </div>
+
+          {(velocidadeMedia != null || ritmoMedio != null) && (
+            <p className="-mt-2 text-xs text-muted-foreground">
+              Velocidade média: {velocidadeMedia?.toFixed(1)} km/h · Ritmo: {ritmoMedio != null && formatarRitmo(ritmoMedio)}
+            </p>
+          )}
+
+          <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="weight_kg">Carga (kg)</Label>
               <Input
